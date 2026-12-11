@@ -12,7 +12,7 @@ X_USERNAME = os.getenv("X_USERNAME", "leones_cbbc")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID", "")
 MEMORIA_FILE = "id_memoria.txt"
-INTERVALO_SEGUNDOS = 10
+INTERVALO_SEGUNDOS = 30
 
 
 def cargar_memoria():
@@ -152,18 +152,19 @@ def enviar_a_telegram(mensaje, imagenes, headers):
 
 def verificar_actualizacion():
     instancias_rss = [
+        f"https://xnologin.com/{X_USERNAME}/rss",
+        f"https://nitter.meowing.monster/{X_USERNAME}/rss",
+        f"https://nitter.xitter.cc/{X_USERNAME}/rss",
+        f"https://shi.meowing.de/{X_USERNAME}/rss",
+        f"https://nitter.tiekoetter.com/{X_USERNAME}/rss",
         f"https://nitter.mie.foundation/{X_USERNAME}/rss",
-        f"https://nitter.netbub.com/{X_USERNAME}/rss",
-        f"https://xitter.gq/{X_USERNAME}/rss",
-        f"https://teapaw.org/{X_USERNAME}/rss",
-        f"https://teapawt.org/{X_USERNAME}/rss",
     ]
 
     contenido_xml = None
-    dominio_activo = "https://nitter.mie.foundation"
+    dominio_activo = "https://xnologin.com"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Referer": "https://nitter.mie.foundation/",
+        "Referer": "https://xnologin.com/",
     }
 
     for url in instancias_rss:
