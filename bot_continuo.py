@@ -153,8 +153,10 @@ def enviar_a_telegram(mensaje, imagenes, headers):
 def verificar_actualizacion():
     instancias_rss = [
         f"https://nitter.mie.foundation/{X_USERNAME}/rss",
-        f"https://nitter.kareem.one/{X_USERNAME}/rss",
         f"https://nitter.netbub.com/{X_USERNAME}/rss",
+        f"https://xitter.gq/{X_USERNAME}/rss",
+        f"https://teapaw.org/{X_USERNAME}/rss",
+        f"https://teapawt.org/{X_USERNAME}/rss",
     ]
 
     contenido_xml = None
