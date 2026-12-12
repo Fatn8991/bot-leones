@@ -12,6 +12,9 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID", "")
 MEMORIA_FILE = "id_memoria.txt"
 INTERVALO_SEGUNDOS = 20
+ENVIAR_HISTORICO_AL_INICIO = (
+    os.getenv("ENVIAR_HISTORICO_AL_INICIO", "false").lower() == "true"
+)
 
 PALABRAS_IGNORAR = {
     "pitch",
@@ -135,7 +138,6 @@ def extraer_texto_jugada(play_obj):
   if not isinstance(play_obj, dict):
     return None, ""
 
-  # 1. Buscar en result.description / result.desc / result.text
   result = play_obj.get("result")
   if isinstance(result, dict):
     for k in [
@@ -150,7 +152,6 @@ def extraer_texto_jugada(play_obj):
       if isinstance(val, str) and not es_texto_trivial(val):
         return val.strip(), str(result.get("rbi", "") or "")
 
-  # 2. Buscar en el nivel superior de la jugada
   for k in [
       "description_es",
       "desc_es",
@@ -163,7 +164,6 @@ def extraer_texto_jugada(play_obj):
     if isinstance(val, str) and not es_texto_trivial(val):
       return val.strip(), ""
 
-  # 3. Revisar playEvents por si trae descripciones de eventos/cambios
   play_events = play_obj.get("playEvents")
   if isinstance(play_events, list):
     for ev in reversed(play_events):
@@ -187,12 +187,10 @@ def formatear_jugada(ruta, play_obj):
   about = play_obj.get("about") if isinstance(play_obj, dict) else {}
   inning = ""
   half = ""
+  at_bat_idx = ""
   if isinstance(about, dict):
     inning = about.get("inning") or ""
     half = about.get("halfInning") or about.get("isTopInning") or ""
-
-  at_bat_idx = ""
-  if isinstance(about, dict):
     at_bat_idx = about.get("atBatIndex") or ""
 
   identificador = f"{ruta}:{at_bat_idx}:{texto}"
@@ -217,37 +215,36 @@ def verificar_actualizacion():
 
   jugadas = extraer_jugadas_gameday(data)
   if not jugadas:
-    game_keys = (
-        list(data["game"].keys())
-        if isinstance(data, dict) and isinstance(data.get("game"), dict)
-        else []
-    )
-    live_keys = (
-        list(data["game"]["liveData"].keys())
-        if isinstance(data, dict)
-        and isinstance(data.get("game"), dict)
-        and isinstance(data["game"].get("liveData"), dict)
-        else []
-    )
     print(
-        f"Aviso: No se encontraron jugadas en liveData.plays. game={game_keys},"
-        f" liveData={live_keys}",
+        "Aviso: No se encontraron jugadas en liveData.plays.",
         flush=True,
     )
     return
 
-  ultima_ruta, ultima_jugada = jugadas[-1]
-  if isinstance(ultima_jugada, dict):
+  memoria = cargar_memoria()
+  primer_arranque_sin_memoria = (len(memoria) == 0) and (
+      not ENVIAR_HISTORICO_AL_INICIO
+  )
+
+  if primer_arranque_sin_memoria:
+    sincronizadas = 0
+    for ruta, play_obj in jugadas:
+      identificador, _ = formatear_jugada(ruta, play_obj)
+      if not identificador:
+        continue
+      ev_hash = generar_hash(identificador)
+      if ev_hash not in memoria:
+        guardar_hash(ev_hash)
+        memoria.add(ev_hash)
+        sincronizadas += 1
     print(
-        f"Muestra última jugada ({ultima_ruta}):"
-        f" claves={list(ultima_jugada.keys())}"
-        f" result={str(ultima_jugada.get('result'))[:180]}",
+        f"[Bot]: Sincronización inicial completada ({sincronizadas} jugadas"
+        " previas marcadas sin enviar). Solo se enviarán jugadas nuevas.",
         flush=True,
     )
+    return
 
-  memoria = cargar_memoria()
   enviados_en_ciclo = 0
-
   for ruta, play_obj in jugadas:
     identificador, mensaje = formatear_jugada(ruta, play_obj)
     if not mensaje:
