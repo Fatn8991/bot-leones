@@ -42,7 +42,7 @@ def generar_hash(texto_base):
 
 
 def es_texto_trivial(texto):
-  limpio = " ".join(texto.lower().strip().split())
+  limpio = " ".join(str(texto).lower().strip().split())
   if not limpio or len(limpio) < 10:
     return True
   if limpio in PALABRAS_IGNORAR:
@@ -109,114 +109,101 @@ def obtener_json_partido():
   return None
 
 
-def extraer_eventos(data):
-  eventos = []
-  claves_candidatas = [
-      "plays",
-      "play_by_play",
-      "playByPlay",
-      "events",
-      "actions",
-      "log",
-      "items",
-      "feed",
-      "pbp",
-      "innings",
-  ]
+def extraer_jugadas_gameday(data):
+  jugadas = []
+  if not isinstance(data, dict):
+    return jugadas
 
-  def buscar_en_estructura(obj, ruta=""):
-    if isinstance(obj, dict):
-      for k, v in obj.items():
-        k_lower = str(k).lower()
-        if isinstance(v, list) and v and any(c in k_lower for c in claves_candidatas):
-          for idx, elem in enumerate(v):
-            eventos.append((f"{ruta}.{k}[{idx}]", elem))
-        elif isinstance(v, (dict, list)):
-          buscar_en_estructura(v, f"{ruta}.{k}")
-    elif isinstance(obj, list):
-      for idx, elem in enumerate(obj):
-        if isinstance(elem, (dict, list)):
-          buscar_en_estructura(elem, f"{ruta}[{idx}]")
+  game = data.get("game")
+  if isinstance(game, dict):
+    live_data = game.get("liveData")
+    if isinstance(live_data, dict):
+      plays = live_data.get("plays")
+      if isinstance(plays, dict):
+        all_plays = plays.get("allPlays")
+        if isinstance(all_plays, list):
+          for idx, p in enumerate(all_plays):
+            jugadas.append((f"allPlays[{idx}]", p))
+        current_play = plays.get("currentPlay")
+        if isinstance(current_play, dict):
+          jugadas.append(("currentPlay", current_play))
 
-  buscar_en_estructura(data, "root")
-  return eventos
+  return jugadas
 
 
-def formatear_evento(ruta, elem):
-  if isinstance(elem, str):
-    texto = elem.strip()
-    if es_texto_trivial(texto):
-      return None, None
-    return texto, f"🦁⚾ Leones del Caracas (Juego #{GAME_ID})\n\n{texto}"
+def extraer_texto_jugada(play_obj):
+  if not isinstance(play_obj, dict):
+    return None, ""
 
-  if not isinstance(elem, dict):
-    return None, None
+  # 1. Buscar en result.description / result.desc / result.text
+  result = play_obj.get("result")
+  if isinstance(result, dict):
+    for k in [
+        "description_es",
+        "desc_es",
+        "description",
+        "desc",
+        "text",
+        "summary",
+    ]:
+      val = result.get(k)
+      if isinstance(val, str) and not es_texto_trivial(val):
+        return val.strip(), str(result.get("rbi", "") or "")
 
-  posibles_textos = [
+  # 2. Buscar en el nivel superior de la jugada
+  for k in [
       "description_es",
       "desc_es",
-      "play_es",
-      "text_es",
       "description",
       "desc",
       "text",
-      "play",
       "summary",
-      "message",
-      "title",
-      "detail",
-      "comment",
-      "label",
-  ]
-  texto_principal = ""
-  for clave in posibles_textos:
-    val = elem.get(clave)
+  ]:
+    val = play_obj.get(k)
     if isinstance(val, str) and not es_texto_trivial(val):
-      texto_principal = val.strip()
-      break
+      return val.strip(), ""
 
-  if not texto_principal:
-    # Buscar strings más largos dentro del diccionario que no sean triviales
-    candidatos_largos = []
-    for v in elem.values():
-      if isinstance(v, str) and not es_texto_trivial(v):
-        candidatos_largos.append(v.strip())
-    if candidatos_largos:
-      texto_principal = max(candidatos_largos, key=len)
+  # 3. Revisar playEvents por si trae descripciones de eventos/cambios
+  play_events = play_obj.get("playEvents")
+  if isinstance(play_events, list):
+    for ev in reversed(play_events):
+      if not isinstance(ev, dict):
+        continue
+      details = ev.get("details")
+      if isinstance(details, dict):
+        for k in ["description_es", "desc_es", "description", "desc", "text"]:
+          val = details.get(k)
+          if isinstance(val, str) and not es_texto_trivial(val):
+            return val.strip(), ""
 
-  if not texto_principal or es_texto_trivial(texto_principal):
+  return None, ""
+
+
+def formatear_jugada(ruta, play_obj):
+  texto, _ = extraer_texto_jugada(play_obj)
+  if not texto:
     return None, None
 
-  inning = (
-      elem.get("inning")
-      or elem.get("half")
-      or elem.get("inning_half")
-      or elem.get("inn")
-      or ""
-  )
-  marcador = (
-      elem.get("score")
-      or elem.get("scoreText")
-      or elem.get("marcador")
-      or ""
-  )
-  identificador = (
-      elem.get("id")
-      or elem.get("play_id")
-      or elem.get("event_id")
-      or elem.get("seq")
-      or elem.get("sequence")
-      or f"{ruta}:{texto_principal}"
-  )
+  about = play_obj.get("about") if isinstance(play_obj, dict) else {}
+  inning = ""
+  half = ""
+  if isinstance(about, dict):
+    inning = about.get("inning") or ""
+    half = about.get("halfInning") or about.get("isTopInning") or ""
 
+  at_bat_idx = ""
+  if isinstance(about, dict):
+    at_bat_idx = about.get("atBatIndex") or ""
+
+  identificador = f"{ruta}:{at_bat_idx}:{texto}"
   encabezado = f"🦁⚾ Leones del Caracas (Juego #{GAME_ID})"
   if inning:
-    encabezado += f" | {inning}"
-  if marcador:
-    encabezado += f" | {marcador}"
+    encabezado += f" | Inn {inning}"
+  if half:
+    encabezado += f" ({half})"
 
-  mensaje = f"{encabezado}\n\n{texto_principal}"
-  return str(identificador), mensaje
+  mensaje = f"{encabezado}\n\n{texto}"
+  return identificador, mensaje
 
 
 def verificar_actualizacion():
@@ -228,34 +215,41 @@ def verificar_actualizacion():
     )
     return
 
-  if isinstance(data, dict):
-    print(f"Claves raíz del JSON: {list(data.keys())}", flush=True)
-    if isinstance(data.get("game"), dict):
-      print(f"Claves dentro de game: {list(data['game'].keys())}", flush=True)
-
-  eventos = extraer_eventos(data)
-  if not eventos:
+  jugadas = extraer_jugadas_gameday(data)
+  if not jugadas:
+    game_keys = (
+        list(data["game"].keys())
+        if isinstance(data, dict) and isinstance(data.get("game"), dict)
+        else []
+    )
+    live_keys = (
+        list(data["game"]["liveData"].keys())
+        if isinstance(data, dict)
+        and isinstance(data.get("game"), dict)
+        and isinstance(data["game"].get("liveData"), dict)
+        else []
+    )
     print(
-        "Aviso: No se detectaron listas de jugadas con las claves esperadas."
-        " Muestra parcial:",
-        str(data)[:300],
+        f"Aviso: No se encontraron jugadas en liveData.plays. game={game_keys},"
+        f" liveData={live_keys}",
         flush=True,
     )
     return
 
-  ultimo_ruta, ultimo_elem = eventos[-1]
-  if isinstance(ultimo_elem, dict):
+  ultima_ruta, ultima_jugada = jugadas[-1]
+  if isinstance(ultima_jugada, dict):
     print(
-        f"Muestra último evento ({ultimo_ruta}) claves={list(ultimo_elem.keys())} "
-        f"vals={str(ultimo_elem)[:260]}",
+        f"Muestra última jugada ({ultima_ruta}):"
+        f" claves={list(ultima_jugada.keys())}"
+        f" result={str(ultima_jugada.get('result'))[:180]}",
         flush=True,
     )
 
   memoria = cargar_memoria()
   enviados_en_ciclo = 0
 
-  for ruta, elem in eventos:
-    identificador, mensaje = formatear_evento(ruta, elem)
+  for ruta, play_obj in jugadas:
+    identificador, mensaje = formatear_jugada(ruta, play_obj)
     if not mensaje:
       continue
 
@@ -272,7 +266,7 @@ def verificar_actualizacion():
 
   if enviados_en_ciclo == 0:
     print(
-        f"Sin jugadas nuevas válidas ({len(eventos)} eventos revisados).",
+        f"Sin jugadas nuevas válidas ({len(jugadas)} jugadas revisadas).",
         flush=True,
     )
 
