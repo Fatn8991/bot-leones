@@ -42,7 +42,7 @@ def limpiar_html(raw_html):
     return texto.strip()
 
 
-def extraer_imagenes(raw_html, base_dominio="https://kareem.one"):
+def extraer_imagenes(raw_html, base_dominio="https://shi.meowing.de"):
     if not raw_html:
         return []
     urls = re.findall(r'<img[^>]+src=["\']([^"\']+)["\']', raw_html, flags=re.IGNORECASE)
@@ -152,21 +152,19 @@ def enviar_a_telegram(mensaje, imagenes, headers):
 
 def verificar_actualizacion():
     instancias_rss = [
-        # Si generas un XML en FetchRSS o RSS.app, pégalo aquí arriba entre comillas:
-        # "https://tu-enlace-xml-aqui.xml",
-        f"https://kareem.one/{X_USERNAME}/rss",
-        f"https://nitter.mie.foundation/{X_USERNAME}/rss",
+        f"https://shi.meowing.de/{X_USERNAME}/rss",
         f"https://nitter.tiekoetter.com/{X_USERNAME}/rss",
         f"https://xnologin.com/{X_USERNAME}/rss",
         f"https://nitter.xitter.cc/{X_USERNAME}/rss",
-        f"https://shi.meowing.de/{X_USERNAME}/rss",
+        f"https://kareem.one/{X_USERNAME}/rss",
+        f"https://nitter.mie.foundation/{X_USERNAME}/rss",
     ]
 
     contenido_xml = None
-    dominio_activo = "https://kareem.one"
+    dominio_activo = "https://shi.meowing.de"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Referer": "https://kareem.one/",
+        "Referer": "https://shi.meowing.de/",
     }
 
     for url in instancias_rss:
