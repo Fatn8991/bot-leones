@@ -13,6 +13,17 @@ TELEGRAM_CHAT_ID = os.getenv("CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID", "")
 MEMORIA_FILE = "id_memoria.txt"
 INTERVALO_SEGUNDOS = 20
 
+PALABRAS_IGNORAR = {
+    "pitch",
+    "ball",
+    "strike",
+    "foul",
+    "out",
+    "in play",
+    "in play, out(s)",
+    "in play, run(s)",
+}
+
 
 def cargar_memoria():
   if not os.path.exists(MEMORIA_FILE):
@@ -28,6 +39,15 @@ def guardar_hash(h):
 
 def generar_hash(texto_base):
   return hashlib.md5(texto_base.encode("utf-8")).hexdigest()
+
+
+def es_texto_trivial(texto):
+  limpio = " ".join(texto.lower().strip().split())
+  if not limpio or len(limpio) < 10:
+    return True
+  if limpio in PALABRAS_IGNORAR:
+    return True
+  return False
 
 
 def enviar_a_telegram(mensaje):
@@ -100,6 +120,8 @@ def extraer_eventos(data):
       "log",
       "items",
       "feed",
+      "pbp",
+      "innings",
   ]
 
   def buscar_en_estructura(obj, ruta=""):
@@ -123,12 +145,18 @@ def extraer_eventos(data):
 def formatear_evento(ruta, elem):
   if isinstance(elem, str):
     texto = elem.strip()
-    return texto if texto else None, texto
+    if es_texto_trivial(texto):
+      return None, None
+    return texto, f"🦁⚾ Leones del Caracas (Juego #{GAME_ID})\n\n{texto}"
 
   if not isinstance(elem, dict):
     return None, None
 
   posibles_textos = [
+      "description_es",
+      "desc_es",
+      "play_es",
+      "text_es",
       "description",
       "desc",
       "text",
@@ -143,17 +171,20 @@ def formatear_evento(ruta, elem):
   texto_principal = ""
   for clave in posibles_textos:
     val = elem.get(clave)
-    if isinstance(val, str) and val.strip():
+    if isinstance(val, str) and not es_texto_trivial(val):
       texto_principal = val.strip()
       break
 
   if not texto_principal:
+    # Buscar strings más largos dentro del diccionario que no sean triviales
+    candidatos_largos = []
     for v in elem.values():
-      if isinstance(v, str) and len(v.strip()) > 4:
-        texto_principal = v.strip()
-        break
+      if isinstance(v, str) and not es_texto_trivial(v):
+        candidatos_largos.append(v.strip())
+    if candidatos_largos:
+      texto_principal = max(candidatos_largos, key=len)
 
-  if not texto_principal:
+  if not texto_principal or es_texto_trivial(texto_principal):
     return None, None
 
   inning = (
@@ -178,13 +209,13 @@ def formatear_evento(ruta, elem):
       or f"{ruta}:{texto_principal}"
   )
 
-  encabezado = f"🦁⚾ *Leones del Caracas* (Juego #{GAME_ID})"
+  encabezado = f"🦁⚾ Leones del Caracas (Juego #{GAME_ID})"
   if inning:
     encabezado += f" | {inning}"
   if marcador:
     encabezado += f" | {marcador}"
 
-  mensaje = f"{encabezado}\n\n{texto_principal}".replace("*", "")
+  mensaje = f"{encabezado}\n\n{texto_principal}"
   return str(identificador), mensaje
 
 
@@ -199,6 +230,8 @@ def verificar_actualizacion():
 
   if isinstance(data, dict):
     print(f"Claves raíz del JSON: {list(data.keys())}", flush=True)
+    if isinstance(data.get("game"), dict):
+      print(f"Claves dentro de game: {list(data['game'].keys())}", flush=True)
 
   eventos = extraer_eventos(data)
   if not eventos:
@@ -209,6 +242,14 @@ def verificar_actualizacion():
         flush=True,
     )
     return
+
+  ultimo_ruta, ultimo_elem = eventos[-1]
+  if isinstance(ultimo_elem, dict):
+    print(
+        f"Muestra último evento ({ultimo_ruta}) claves={list(ultimo_elem.keys())} "
+        f"vals={str(ultimo_elem)[:260]}",
+        flush=True,
+    )
 
   memoria = cargar_memoria()
   enviados_en_ciclo = 0
@@ -231,7 +272,7 @@ def verificar_actualizacion():
 
   if enviados_en_ciclo == 0:
     print(
-        f"Sin jugadas nuevas ({len(eventos)} eventos revisados en memoria).",
+        f"Sin jugadas nuevas válidas ({len(eventos)} eventos revisados).",
         flush=True,
     )
 
