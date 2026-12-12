@@ -3,15 +3,15 @@ import os
 import time
 import requests
 
+GAME_ID = os.getenv("GAME_ID", "869905")
 GAME_JSON_URL = os.getenv(
     "GAME_JSON_URL",
-    "https://gameday.tujonron.com/live/game/869918.json?t=eUcLSyONuT-PzKfdLtMgEw&e=1797064505",
+    "https://gameday.tujonron.com/live/game/869905.json?t=fX11WuMbW55874hgXEYsaQ&e=1797134827",
 )
-GAME_ID = os.getenv("GAME_ID", "869918")
 X_USERNAME = os.getenv("X_USERNAME", "leones_cbbc")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID", "")
-MEMORIA_FILE = "id_memoria.txt"
+MEMORIA_FILE = os.getenv("MEMORIA_FILE", f"id_memoria_{GAME_ID}.txt")
 INTERVALO_SEGUNDOS = 20
 ENVIAR_HISTORICO_AL_INICIO = (
     os.getenv("ENVIAR_HISTORICO_AL_INICIO", "false").lower() == "true"
@@ -317,8 +317,7 @@ def formatear_jugada_estilo_x(play_obj, ctx):
   pie = " | ".join(partes_pie)
   mensaje = f"{encabezado}\n\n{texto}\n\n{pie}"
 
-  # Hash estable por turno/descripción para evitar reenvíos del mismo evento
-  identificador = f"{at_bat_idx}:{inning_str}:{texto}"
+  identificador = f"{GAME_ID}:{at_bat_idx}:{inning_str}:{texto}"
   return identificador, mensaje, texto
 
 
@@ -405,7 +404,11 @@ def verificar_actualizacion():
 
 
 def main():
-  print("Iniciando bot continuo de jugadas LVBP...", flush=True)
+  print(
+      f"Iniciando bot continuo LVBP para juego #{GAME_ID} (memoria:"
+      f" {MEMORIA_FILE})...",
+      flush=True,
+  )
   while True:
     try:
       verificar_actualizacion()
