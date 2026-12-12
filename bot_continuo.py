@@ -8,6 +8,7 @@ GAME_JSON_URL = os.getenv(
     "https://gameday.tujonron.com/live/game/869918.json?t=eUcLSyONuT-PzKfdLtMgEw&e=1797064505",
 )
 GAME_ID = os.getenv("GAME_ID", "869918")
+X_USERNAME = os.getenv("X_USERNAME", "leones_cbbc")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID", "")
 MEMORIA_FILE = "id_memoria.txt"
@@ -26,6 +27,8 @@ PALABRAS_IGNORAR = {
     "in play, out(s)",
     "in play, run(s)",
 }
+
+ULTIMOS_TEXTOS_ENVIADOS = []
 
 
 def cargar_memoria():
@@ -112,6 +115,97 @@ def obtener_json_partido():
   return None
 
 
+def formatear_ordinal_es(num_inn):
+  try:
+    n = int(num_inn)
+  except (TypeError, ValueError):
+    return str(num_inn) if num_inn else ""
+
+  sufijos = {
+      1: "1er inning",
+      2: "2do inning",
+      3: "3er inning",
+      4: "4to inning",
+      5: "5to inning",
+      6: "6to inning",
+      7: "7mo inning",
+      8: "8vo inning",
+      9: "9no inning",
+  }
+  if n in sufijos:
+    return sufijos[n]
+  if n % 10 == 1 and n % 100 != 11:
+    return f"{n}er inning"
+  if n % 10 == 2 and n % 100 != 12:
+    return f"{n}do inning"
+  if n % 10 == 3 and n % 100 != 13:
+    return f"{n}er inning"
+  return f"{n}to inning"
+
+
+def extraer_contexto_marcador(data):
+  ctx = {
+      "away_abbr": "VIS",
+      "home_abbr": "LOC",
+      "away_runs": "0",
+      "home_runs": "0",
+      "inning_num": "",
+      "is_top": True,
+      "outs": "",
+  }
+  if not isinstance(data, dict):
+    return ctx
+
+  game = data.get("game") if isinstance(data.get("game"), dict) else {}
+  game_data = (
+      game.get("gameData") if isinstance(game.get("gameData"), dict) else {}
+  )
+  live_data = (
+      game.get("liveData") if isinstance(game.get("liveData"), dict) else {}
+  )
+
+  teams = (
+      game_data.get("teams") if isinstance(game_data.get("teams"), dict) else {}
+  )
+  for side, key_abbr in [("away", "away_abbr"), ("home", "home_abbr")]:
+    t_obj = teams.get(side)
+    if isinstance(t_obj, dict):
+      abbr = (
+          t_obj.get("abbreviation")
+          or t_obj.get("abbrev")
+          or t_obj.get("teamCode")
+          or t_obj.get("shortName")
+          or ""
+      )
+      if abbr:
+        ctx[key_abbr] = str(abbr).strip().upper()
+
+  linescore = (
+      live_data.get("linescore")
+      if isinstance(live_data.get("linescore"), dict)
+      else {}
+  )
+  if linescore:
+    l_teams = (
+        linescore.get("teams")
+        if isinstance(linescore.get("teams"), dict)
+        else {}
+    )
+    for side, key_runs in [("away", "away_runs"), ("home", "home_runs")]:
+      s_obj = l_teams.get(side)
+      if isinstance(s_obj, dict) and s_obj.get("runs") is not None:
+        ctx[key_runs] = str(s_obj.get("runs"))
+
+    if linescore.get("currentInning") is not None:
+      ctx["inning_num"] = str(linescore.get("currentInning"))
+    if linescore.get("isTopInning") is not None:
+      ctx["is_top"] = bool(linescore.get("isTopInning"))
+    if linescore.get("outs") is not None:
+      ctx["outs"] = str(linescore.get("outs"))
+
+  return ctx
+
+
 def extraer_jugadas_gameday(data):
   jugadas = []
   if not isinstance(data, dict):
@@ -136,7 +230,7 @@ def extraer_jugadas_gameday(data):
 
 def extraer_texto_jugada(play_obj):
   if not isinstance(play_obj, dict):
-    return None, ""
+    return None
 
   result = play_obj.get("result")
   if isinstance(result, dict):
@@ -150,7 +244,7 @@ def extraer_texto_jugada(play_obj):
     ]:
       val = result.get(k)
       if isinstance(val, str) and not es_texto_trivial(val):
-        return val.strip(), str(result.get("rbi", "") or "")
+        return val.strip()
 
   for k in [
       "description_es",
@@ -162,7 +256,7 @@ def extraer_texto_jugada(play_obj):
   ]:
     val = play_obj.get(k)
     if isinstance(val, str) and not es_texto_trivial(val):
-      return val.strip(), ""
+      return val.strip()
 
   play_events = play_obj.get("playEvents")
   if isinstance(play_events, list):
@@ -174,34 +268,70 @@ def extraer_texto_jugada(play_obj):
         for k in ["description_es", "desc_es", "description", "desc", "text"]:
           val = details.get(k)
           if isinstance(val, str) and not es_texto_trivial(val):
-            return val.strip(), ""
+            return val.strip()
 
-  return None, ""
+  return None
 
 
-def formatear_jugada(ruta, play_obj):
-  texto, _ = extraer_texto_jugada(play_obj)
+def formatear_jugada_estilo_x(play_obj, ctx):
+  texto = extraer_texto_jugada(play_obj)
   if not texto:
-    return None, None
+    return None, None, None
 
   about = play_obj.get("about") if isinstance(play_obj, dict) else {}
   inning = ""
-  half = ""
+  is_top = ctx.get("is_top", True)
   at_bat_idx = ""
+  outs = ctx.get("outs", "")
+
   if isinstance(about, dict):
-    inning = about.get("inning") or ""
-    half = about.get("halfInning") or about.get("isTopInning") or ""
-    at_bat_idx = about.get("atBatIndex") or ""
+    if about.get("inning") is not None:
+      inning = str(about.get("inning"))
+    if about.get("isTopInning") is not None:
+      is_top = bool(about.get("isTopInning"))
+    if about.get("atBatIndex") is not None:
+      at_bat_idx = str(about.get("atBatIndex"))
 
-  identificador = f"{ruta}:{at_bat_idx}:{texto}"
-  encabezado = f"🦁⚾ Leones del Caracas (Juego #{GAME_ID})"
-  if inning:
-    encabezado += f" | Inn {inning}"
-  if half:
-    encabezado += f" ({half})"
+  count = play_obj.get("count") if isinstance(play_obj, dict) else {}
+  if isinstance(count, dict) and count.get("outs") is not None:
+    outs = str(count.get("outs"))
 
-  mensaje = f"{encabezado}\n\n{texto}"
-  return identificador, mensaje
+  inning_str = inning or ctx.get("inning_num", "")
+  ordinal_txt = formatear_ordinal_es(inning_str) if inning_str else ""
+  flecha = "⬆️" if is_top else "⬇️"
+
+  away_abbr = ctx.get("away_abbr", "VIS")
+  home_abbr = ctx.get("home_abbr", "LOC")
+  away_runs = ctx.get("away_runs", "0")
+  home_runs = ctx.get("home_runs", "0")
+
+  encabezado = f"🦁⚾ Leones del Caracas (@{X_USERNAME})"
+
+  partes_pie = [f"#{away_abbr} {away_runs}-{home_runs} #{home_abbr}"]
+  if ordinal_txt:
+    partes_pie.append(f"{ordinal_txt} {flecha}")
+  if outs != "":
+    out_label = "out" if str(outs) == "1" else "outs"
+    partes_pie.append(f"{outs} {out_label}")
+
+  pie = " | ".join(partes_pie)
+  mensaje = f"{encabezado}\n\n{texto}\n\n{pie}"
+
+  # Hash estable por turno/descripción para evitar reenvíos del mismo evento
+  identificador = f"{at_bat_idx}:{inning_str}:{texto}"
+  return identificador, mensaje, texto
+
+
+def ya_se_envio_recientemente(texto_jugada):
+  limpio = " ".join(texto_jugada.lower().strip().split())
+  return limpio in ULTIMOS_TEXTOS_ENVIADOS
+
+
+def registrar_envio_reciente(texto_jugada):
+  limpio = " ".join(texto_jugada.lower().strip().split())
+  ULTIMOS_TEXTOS_ENVIADOS.append(limpio)
+  if len(ULTIMOS_TEXTOS_ENVIADOS) > 15:
+    ULTIMOS_TEXTOS_ENVIADOS.pop(0)
 
 
 def verificar_actualizacion():
@@ -221,6 +351,7 @@ def verificar_actualizacion():
     )
     return
 
+  ctx = extraer_contexto_marcador(data)
   memoria = cargar_memoria()
   primer_arranque_sin_memoria = (len(memoria) == 0) and (
       not ENVIAR_HISTORICO_AL_INICIO
@@ -228,8 +359,8 @@ def verificar_actualizacion():
 
   if primer_arranque_sin_memoria:
     sincronizadas = 0
-    for ruta, play_obj in jugadas:
-      identificador, _ = formatear_jugada(ruta, play_obj)
+    for _, play_obj in jugadas:
+      identificador, _, texto_limpio = formatear_jugada_estilo_x(play_obj, ctx)
       if not identificador:
         continue
       ev_hash = generar_hash(identificador)
@@ -237,6 +368,8 @@ def verificar_actualizacion():
         guardar_hash(ev_hash)
         memoria.add(ev_hash)
         sincronizadas += 1
+      if texto_limpio:
+        registrar_envio_reciente(texto_limpio)
     print(
         f"[Bot]: Sincronización inicial completada ({sincronizadas} jugadas"
         " previas marcadas sin enviar). Solo se enviarán jugadas nuevas.",
@@ -245,18 +378,21 @@ def verificar_actualizacion():
     return
 
   enviados_en_ciclo = 0
-  for ruta, play_obj in jugadas:
-    identificador, mensaje = formatear_jugada(ruta, play_obj)
-    if not mensaje:
+  for _, play_obj in jugadas:
+    identificador, mensaje, texto_limpio = formatear_jugada_estilo_x(
+        play_obj, ctx
+    )
+    if not mensaje or not texto_limpio:
       continue
 
     ev_hash = generar_hash(identificador)
-    if ev_hash in memoria:
+    if ev_hash in memoria or ya_se_envio_recientemente(texto_limpio):
       continue
 
     if enviar_a_telegram(mensaje):
       guardar_hash(ev_hash)
       memoria.add(ev_hash)
+      registrar_envio_reciente(texto_limpio)
       enviados_en_ciclo += 1
       print(f"[Bot]: ¡Jugada enviada! Hash: {ev_hash}", flush=True)
       time.sleep(1.5)
