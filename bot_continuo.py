@@ -1,242 +1,253 @@
 import hashlib
-import html
-import io
 import os
-import re
 import time
-import xml.etree.ElementTree as ET
-from urllib.parse import urljoin
 import requests
 
-X_USERNAME = os.getenv("X_USERNAME", "leones_cbbc")
+GAME_JSON_URL = os.getenv(
+    "GAME_JSON_URL",
+    "https://gameday.tujonron.com/live/game/869918.json?t=eUcLSyONuT-PzKfdLtMgEw&e=1797064505",
+)
+GAME_ID = os.getenv("GAME_ID", "869918")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID", "")
 MEMORIA_FILE = "id_memoria.txt"
-INTERVALO_SEGUNDOS = 30
+INTERVALO_SEGUNDOS = 20
 
 
 def cargar_memoria():
-    if not os.path.exists(MEMORIA_FILE):
-        return set()
-    with open(MEMORIA_FILE, "r", encoding="utf-8") as f:
-        return {line.strip() for line in f if line.strip()}
+  if not os.path.exists(MEMORIA_FILE):
+    return set()
+  with open(MEMORIA_FILE, "r", encoding="utf-8") as f:
+    return {line.strip() for line in f if line.strip()}
 
 
 def guardar_hash(h):
-    with open(MEMORIA_FILE, "a", encoding="utf-8") as f:
-        f.write(h + "\n")
+  with open(MEMORIA_FILE, "a", encoding="utf-8") as f:
+    f.write(h + "\n")
 
 
 def generar_hash(texto_base):
-    return hashlib.md5(texto_base.encode("utf-8")).hexdigest()
+  return hashlib.md5(texto_base.encode("utf-8")).hexdigest()
 
 
-def limpiar_html(raw_html):
-    if not raw_html:
-        return ""
-    texto = re.sub(r"<br\s*/?>", "\n", raw_html, flags=re.IGNORECASE)
-    texto = re.sub(r"</p\s*>", "\n", texto, flags=re.IGNORECASE)
-    texto = re.sub(r"<[^>]+>", "", texto)
-    texto = html.unescape(texto)
-    texto = re.sub(r"\n{3,}", "\n\n", texto)
-    return texto.strip()
+def enviar_a_telegram(mensaje):
+  if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+    print(
+        "Error: Faltan TELEGRAM_BOT_TOKEN o CHAT_ID en variables de entorno.",
+        flush=True,
+    )
+    return False
+
+  url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+  try:
+    res = requests.post(
+        url,
+        data={
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": mensaje[:4096],
+            "disable_web_page_preview": True,
+        },
+        timeout=15,
+    )
+    if res.status_code == 200:
+      return True
+    print(f"Error sendMessage status {res.status_code}: {res.text}", flush=True)
+    return False
+  except Exception as e:
+    print(f"Error enviando a Telegram: {e}", flush=True)
+    return False
 
 
-def extraer_imagenes(raw_html, base_dominio="https://shi.meowing.de"):
-    if not raw_html:
-        return []
-    urls = re.findall(r'<img[^>]+src=["\']([^"\']+)["\']', raw_html, flags=re.IGNORECASE)
-    limpias = []
-    for u in urls:
-        u_limpia = html.unescape(u).strip()
-        if not u_limpia:
-            continue
-        if u_limpia.startswith("//"):
-            u_limpia = "https:" + u_limpia
-        elif not u_limpia.startswith("http"):
-            u_limpia = urljoin(base_dominio.rstrip("/") + "/", u_limpia.lstrip("/"))
-        if "profile_images" not in u_limpia and u_limpia not in limpias:
-            limpias.append(u_limpia)
-    return limpias
+def obtener_json_partido():
+  headers = {
+      "User-Agent": (
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+          " (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+      ),
+      "Referer": "https://gameday.tujonron.com/",
+      "Accept": "application/json, text/plain, */*",
+  }
 
+  urls_a_probar = [GAME_JSON_URL]
+  sin_query = GAME_JSON_URL.split("?")[0]
+  if sin_query not in urls_a_probar:
+    urls_a_probar.append(sin_query)
 
-def descargar_imagen_bytes(foto_url, headers):
+  for url in urls_a_probar:
     try:
-        resp = requests.get(foto_url, headers=headers, timeout=15)
-        if resp.status_code != 200 or not resp.content:
-            print(f"Aviso descarga imagen status {resp.status_code}: {foto_url}", flush=True)
-            return None, None
-
-        content_type = (resp.headers.get("Content-Type") or "").lower()
-        if (
-            "text/html" in content_type
-            or resp.content[:15].lstrip().startswith(b"<!DOCTYPE")
-            or resp.content[:5].lstrip().startswith(b"<html")
-        ):
-            print(f"Aviso imagen devolvió HTML en lugar de archivo: {foto_url}", flush=True)
-            return None, None
-
-        ext = "jpg"
-        if "png" in content_type:
-            ext = "png"
-        elif "webp" in content_type:
-            ext = "webp"
-        elif "gif" in content_type:
-            ext = "gif"
-
-        return io.BytesIO(resp.content), f"imagen.{ext}"
+      res = requests.get(url, headers=headers, timeout=12)
+      print(
+          f"Consultando {url} -> status {res.status_code}, len {len(res.text)}",
+          flush=True,
+      )
+      if res.status_code == 200:
+        return res.json()
     except Exception as e:
-        print(f"Error descargando imagen {foto_url}: {e}", flush=True)
-        return None, None
+      print(f"Error consultando {url}: {e}", flush=True)
+      continue
+
+  return None
 
 
-def enviar_a_telegram(mensaje, imagenes, headers):
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        print("Error: Faltan TELEGRAM_BOT_TOKEN o CHAT_ID en variables de entorno.", flush=True)
-        return False
+def extraer_eventos(data):
+  eventos = []
+  claves_candidatas = [
+      "plays",
+      "play_by_play",
+      "playByPlay",
+      "events",
+      "actions",
+      "log",
+      "items",
+      "feed",
+  ]
 
-    base_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
+  def buscar_en_estructura(obj, ruta=""):
+    if isinstance(obj, dict):
+      for k, v in obj.items():
+        k_lower = str(k).lower()
+        if isinstance(v, list) and v and any(c in k_lower for c in claves_candidatas):
+          for idx, elem in enumerate(v):
+            eventos.append((f"{ruta}.{k}[{idx}]", elem))
+        elif isinstance(v, (dict, list)):
+          buscar_en_estructura(v, f"{ruta}.{k}")
+    elif isinstance(obj, list):
+      for idx, elem in enumerate(obj):
+        if isinstance(elem, (dict, list)):
+          buscar_en_estructura(elem, f"{ruta}[{idx}]")
 
-    try:
-        if imagenes:
-            foto_url = imagenes[0]
-            caption = mensaje[:1024]
-            img_buffer, nombre_archivo = descargar_imagen_bytes(foto_url, headers)
+  buscar_en_estructura(data, "root")
+  return eventos
 
-            if img_buffer and nombre_archivo:
-                res = requests.post(
-                    f"{base_url}/sendPhoto",
-                    data={
-                        "chat_id": TELEGRAM_CHAT_ID,
-                        "caption": caption,
-                    },
-                    files={
-                        "photo": (nombre_archivo, img_buffer),
-                    },
-                    timeout=25,
-                )
-                if res.status_code == 200:
-                    return True
-                print(f"Aviso sendPhoto (archivo) status {res.status_code}: {res.text}", flush=True)
 
-            res_url = requests.post(
-                f"{base_url}/sendPhoto",
-                data={
-                    "chat_id": TELEGRAM_CHAT_ID,
-                    "photo": foto_url,
-                    "caption": caption,
-                },
-                timeout=20,
-            )
-            if res_url.status_code == 200:
-                return True
-            print(f"Aviso sendPhoto (URL) status {res_url.status_code}: {res_url.text}", flush=True)
+def formatear_evento(ruta, elem):
+  if isinstance(elem, str):
+    texto = elem.strip()
+    return texto if texto else None, texto
 
-        res_msg = requests.post(
-            f"{base_url}/sendMessage",
-            data={
-                "chat_id": TELEGRAM_CHAT_ID,
-                "text": mensaje[:4096],
-                "disable_web_page_preview": False,
-            },
-            timeout=15,
-        )
-        if res_msg.status_code == 200:
-            return True
-        print(f"Error sendMessage status {res_msg.status_code}: {res_msg.text}", flush=True)
-        return False
-    except Exception as e:
-        print(f"Error enviando a Telegram: {e}", flush=True)
-        return False
+  if not isinstance(elem, dict):
+    return None, None
+
+  posibles_textos = [
+      "description",
+      "desc",
+      "text",
+      "play",
+      "summary",
+      "message",
+      "title",
+      "detail",
+      "comment",
+      "label",
+  ]
+  texto_principal = ""
+  for clave in posibles_textos:
+    val = elem.get(clave)
+    if isinstance(val, str) and val.strip():
+      texto_principal = val.strip()
+      break
+
+  if not texto_principal:
+    for v in elem.values():
+      if isinstance(v, str) and len(v.strip()) > 4:
+        texto_principal = v.strip()
+        break
+
+  if not texto_principal:
+    return None, None
+
+  inning = (
+      elem.get("inning")
+      or elem.get("half")
+      or elem.get("inning_half")
+      or elem.get("inn")
+      or ""
+  )
+  marcador = (
+      elem.get("score")
+      or elem.get("scoreText")
+      or elem.get("marcador")
+      or ""
+  )
+  identificador = (
+      elem.get("id")
+      or elem.get("play_id")
+      or elem.get("event_id")
+      or elem.get("seq")
+      or elem.get("sequence")
+      or f"{ruta}:{texto_principal}"
+  )
+
+  encabezado = f"🦁⚾ *Leones del Caracas* (Juego #{GAME_ID})"
+  if inning:
+    encabezado += f" | {inning}"
+  if marcador:
+    encabezado += f" | {marcador}"
+
+  mensaje = f"{encabezado}\n\n{texto_principal}".replace("*", "")
+  return str(identificador), mensaje
 
 
 def verificar_actualizacion():
-    instancias_rss = [
-        f"https://shi.meowing.de/{X_USERNAME}/rss",
-        f"https://nitter.tiekoetter.com/{X_USERNAME}/rss",
-        f"https://xnologin.com/{X_USERNAME}/rss",
-        f"https://nitter.xitter.cc/{X_USERNAME}/rss",
-        f"https://kareem.one/{X_USERNAME}/rss",
-        f"https://nitter.mie.foundation/{X_USERNAME}/rss",
-    ]
+  data = obtener_json_partido()
+  if not data:
+    print(
+        "Aviso: No se pudo obtener JSON válido del partido en este ciclo.",
+        flush=True,
+    )
+    return
 
-    contenido_xml = None
-    dominio_activo = "https://shi.meowing.de"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Referer": "https://shi.meowing.de/",
-    }
+  if isinstance(data, dict):
+    print(f"Claves raíz del JSON: {list(data.keys())}", flush=True)
 
-    for url in instancias_rss:
-        try:
-            res = requests.get(url, headers=headers, timeout=10)
-            print(f"Consultando {url} -> status {res.status_code}, len {len(res.text)}", flush=True)
-            if res.status_code == 200:
-                if "<rss" in res.text or "<feed" in res.text:
-                    contenido_xml = res.text
-                    if f"/{X_USERNAME}/rss" in url:
-                        dominio_activo = url.split(f"/{X_USERNAME}/rss")[0]
-                    headers["Referer"] = dominio_activo + "/"
-                    break
-                vista = repr(res.text[:160])
-                print(f"Aviso {url} dio 200 pero no parece RSS/XML. Inicio: {vista}", flush=True)
-        except Exception as e:
-            print(f"Error consultando {url}: {e}", flush=True)
-            continue
+  eventos = extraer_eventos(data)
+  if not eventos:
+    print(
+        "Aviso: No se detectaron listas de jugadas con las claves esperadas."
+        " Muestra parcial:",
+        str(data)[:300],
+        flush=True,
+    )
+    return
 
-    if not contenido_xml:
-        print("Aviso: Ninguna instancia RSS respondió con XML válido en este ciclo.", flush=True)
-        return
+  memoria = cargar_memoria()
+  enviados_en_ciclo = 0
 
-    try:
-        root = ET.fromstring(contenido_xml)
-    except ET.ParseError as e:
-        print(f"Error al parsear XML: {e}", flush=True)
-        return
+  for ruta, elem in eventos:
+    identificador, mensaje = formatear_evento(ruta, elem)
+    if not mensaje:
+      continue
 
-    items = root.findall(".//item")
-    if not items:
-        print("Aviso: El XML no contiene elementos <item>.", flush=True)
-        return
+    ev_hash = generar_hash(identificador)
+    if ev_hash in memoria:
+      continue
 
-    memoria = cargar_memoria()
+    if enviar_a_telegram(mensaje):
+      guardar_hash(ev_hash)
+      memoria.add(ev_hash)
+      enviados_en_ciclo += 1
+      print(f"[Bot]: ¡Jugada enviada! Hash: {ev_hash}", flush=True)
+      time.sleep(1.5)
 
-    for item in reversed(items):
-        guid = (item.findtext("guid") or "").strip()
-        link = (item.findtext("link") or "").strip()
-        title = limpiar_html(item.findtext("title") or "")
-        desc_raw = item.findtext("description") or ""
-        desc_texto = limpiar_html(desc_raw)
-        imagenes = extraer_imagenes(desc_raw, dominio_activo)
-
-        cuerpo = desc_texto if len(desc_texto) >= len(title) else title
-        base_id = guid or link or cuerpo
-        if not base_id:
-            continue
-
-        item_hash = generar_hash(base_id)
-        if item_hash in memoria:
-            continue
-
-        mensaje = f"🦁⚾ *Leones del Caracas* (@{X_USERNAME})\n\n{cuerpo}".replace("*", "")
-        enviado = enviar_a_telegram(mensaje, imagenes, headers)
-        if enviado:
-            guardar_hash(item_hash)
-            memoria.add(item_hash)
-            print(f"[Bot]: ¡Publicación enviada con éxito! Hash: {item_hash}", flush=True)
-            time.sleep(2)
+  if enviados_en_ciclo == 0:
+    print(
+        f"Sin jugadas nuevas ({len(eventos)} eventos revisados en memoria).",
+        flush=True,
+    )
 
 
 def main():
-    print("Iniciando bot continuo autónomo...", flush=True)
-    while True:
-        try:
-            verificar_actualizacion()
-        except Exception as err:
-            print(f"Error en el bucle principal: {err}", flush=True)
-        print(f"Reiniciando ciclo del bot en {INTERVALO_SEGUNDOS} segundos...", flush=True)
-        time.sleep(INTERVALO_SEGUNDOS)
+  print("Iniciando bot continuo de jugadas LVBP...", flush=True)
+  while True:
+    try:
+      verificar_actualizacion()
+    except Exception as err:
+      print(f"Error en el bucle principal: {err}", flush=True)
+    print(
+        f"Reiniciando ciclo en {INTERVALO_SEGUNDOS} segundos...", flush=True
+    )
+    time.sleep(INTERVALO_SEGUNDOS)
 
 
 if __name__ == "__main__":
-    main()
+  main()
