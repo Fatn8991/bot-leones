@@ -12,7 +12,7 @@ X_USERNAME = os.getenv("X_USERNAME", "leones_cbbc")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID", "")
 MEMORIA_FILE = os.getenv("MEMORIA_FILE", f"id_memoria_{GAME_ID}.txt")
-INTERVALO_SEGUNDOS = 20
+INTERVALO_SEGUNDOS = 10
 ENVIAR_HISTORICO_AL_INICIO = (
     os.getenv("ENVIAR_HISTORICO_AL_INICIO", "false").lower() == "true"
 )
