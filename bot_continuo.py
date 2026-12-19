@@ -3,10 +3,10 @@ import os
 import time
 import requests
 
-GAME_ID = os.getenv("GAME_ID", "869912")
+GAME_ID = os.getenv("GAME_ID", "869895")
 GAME_JSON_URL = os.getenv(
     "GAME_JSON_URL",
-    "https://gameday.tujonron.com/live/game/869912.json?t=NQ-L15fbjXbydQeeNaUA9A&e=1797397704",
+    "https://gameday.tujonron.com/live/game/869895.json?t=IC6JeG-08fJqtX2MBqxM-A&e=1797660231",
 )
 X_USERNAME = os.getenv("X_USERNAME", "leones_cbbc")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -26,6 +26,9 @@ PALABRAS_IGNORAR = {
     "in play",
     "in play, out(s)",
     "in play, run(s)",
+    "en juego",
+    "en juego, out(s)",
+    "en juego, carrera(s)",
 }
 
 ULTIMOS_TEXTOS_ENVIADOS = []
