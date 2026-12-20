@@ -3,10 +3,10 @@ import os
 import time
 import requests
 
-GAME_ID = os.getenv("GAME_ID", "869895")
+GAME_ID = os.getenv("GAME_ID", "869883")
 GAME_JSON_URL = os.getenv(
     "GAME_JSON_URL",
-    "https://gameday.tujonron.com/live/game/869895.json?t=IC6JeG-08fJqtX2MBqxM-A&e=1797660231",
+    "https://gameday.tujonron.com/live/game/869883.json?t=qExiBhdrGSoXNnh19lcrDg&e=1797813756",
 )
 X_USERNAME = os.getenv("X_USERNAME", "leones_cbbc")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
