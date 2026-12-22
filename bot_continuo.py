@@ -6,7 +6,7 @@ import requests
 GAME_ID = os.getenv("GAME_ID", "869882")
 GAME_JSON_URL = os.getenv(
     "GAME_JSON_URL",
-    "https://gameday.tujonron.com/live/game/869882.json?t=j5lDTTGnFwWycBFMs3k7nA&e=1797979451",
+    "https://gameday.tujonron.com/live/game/869882.json?t=LR1ygVvPDodo14RgU6vVXw&e=1798003551",
 )
 X_USERNAME = os.getenv("X_USERNAME", "leones_cbbc")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
