@@ -6,7 +6,7 @@ import requests
 GAME_ID = os.getenv("GAME_ID", "869879")
 GAME_JSON_URL = os.getenv(
     "GAME_JSON_URL",
-    "https://gameday.tujonron.com/live/game/869879.json?t=eCaokPpdTUga5BG7cu1BPA&e=1798329030",
+    "https://gameday.tujonron.com/live/game/869879.json?t=_h06rKu3aW_HHiwci9JYYQ&e=1798353305",
 )
 X_USERNAME = os.getenv("X_USERNAME", "leones_cbbc")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -62,7 +62,7 @@ def es_texto_trivial(texto):
 def enviar_a_telegram(mensaje):
   if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
     print(
-        "Error: Faltan TELEGRAM_BOT_TOKEN o CHAT_ID en variables de entorno.",
+        "[Bot]: Error: Faltan TELEGRAM_BOT_TOKEN o CHAT_ID en variables de entorno.",
         flush=True,
     )
     return False
@@ -80,10 +80,10 @@ def enviar_a_telegram(mensaje):
     )
     if res.status_code == 200:
       return True
-    print(f"Error sendMessage status {res.status_code}: {res.text}", flush=True)
+    print(f"[Bot]: Error sendMessage status {res.status_code}: {res.text}", flush=True)
     return False
   except Exception as e:
-    print(f"Error enviando a Telegram: {e}", flush=True)
+    print(f"[Bot]: Error enviando a Telegram: {e}", flush=True)
     return False
 
 
@@ -106,13 +106,13 @@ def obtener_json_partido():
     try:
       res = requests.get(url, headers=headers, timeout=9)
       print(
-          f"Consultando {url} -> status {res.status_code}, len {len(res.text)}",
+          f"[Bot]: Consultando {url} -> status {res.status_code}, len {len(res.text)}",
           flush=True,
       )
       if res.status_code == 200:
         return res.json()
     except Exception as e:
-      print(f"Error consultando {url}: {e}", flush=True)
+      print(f"[Bot]: Error consultando {url}: {e}", flush=True)
       continue
 
   return None
@@ -340,7 +340,7 @@ def verificar_actualizacion():
   data = obtener_json_partido()
   if not data:
     print(
-        "Aviso: No se pudo obtener JSON válido del partido en este ciclo.",
+        "[Bot]: Aviso: No se pudo obtener JSON válido del partido en este ciclo.",
         flush=True,
     )
     return
@@ -348,7 +348,7 @@ def verificar_actualizacion():
   jugadas = extraer_jugadas_gameday(data)
   if not jugadas:
     print(
-        "Aviso: No se encontraron jugadas en liveData.plays.",
+        "[Bot]: Aviso: No se encontraron jugadas en liveData.plays.",
         flush=True,
     )
     return
@@ -401,14 +401,14 @@ def verificar_actualizacion():
 
   if enviados_en_ciclo == 0:
     print(
-        f"Sin jugadas nuevas válidas ({len(jugadas)} jugadas revisadas).",
+        f"[Bot]: Sin jugadas nuevas válidas ({len(jugadas)} jugadas revisadas).",
         flush=True,
     )
 
 
 def main():
   print(
-      f"Iniciando bot continuo LVBP para juego #{GAME_ID} (memoria:"
+      f"[Bot]: Iniciando bot continuo LVBP para juego #{GAME_ID} (memoria:"
       f" {MEMORIA_FILE}, intervalo: {INTERVALO_SEGUNDOS}s)...",
       flush=True,
   )
@@ -416,9 +416,9 @@ def main():
     try:
       verificar_actualizacion()
     except Exception as err:
-      print(f"Error en el bucle principal: {err}", flush=True)
+      print(f"[Bot]: Error en el bucle principal: {err}", flush=True)
     print(
-        f"Reiniciando ciclo en {INTERVALO_SEGUNDOS} segundos...", flush=True
+        f"[Bot]: Reiniciando ciclo en {INTERVALO_SEGUNDOS} segundos...", flush=True
     )
     time.sleep(INTERVALO_SEGUNDOS)
 
